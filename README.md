@@ -180,6 +180,8 @@ target = { pool = "rotate" }         # { upstream = 1 } | { pool = "..." } | "di
 
 With `proxyline run --capture`, ProxyLine catches traffic from chosen apps, domains or IP ranges and sends it through a proxy.
 The apps need no proxy settings.
+In the GUI, **Rules → Pick running apps** lists running programs (system ones included) with a search box.
+Picked apps always go through the proxy you choose; they never connect directly.
 
 | OS | How | Needs |
 |---|---|---|

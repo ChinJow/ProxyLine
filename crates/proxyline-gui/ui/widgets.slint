@@ -382,3 +382,71 @@ export component Page inherits Rectangle {
         VerticalLayout { @children }
     }
 }
+
+export component Dropdown {
+    in property <string> text;
+    in property <string> icon: Icons.down;
+    in property <[string]> options;
+    in property <int> selected: -1;
+    in property <bool> enabled: true;
+    in property <length> menu-width: 180px;
+    callback picked(int);
+    height: 34px;
+    min-width: btn.min-width;
+    preferred-width: btn.min-width;
+    horizontal-stretch: 0;
+
+    btn := Button {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        icon: root.icon;
+        enabled: root.enabled;
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.menu-width;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            VerticalLayout {
+                padding: 5px;
+                for opt[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    accessible-role: list-item;
+                    accessible-label: opt;
+                    accessible-item-selected: i == root.selected;
+                    accessible-action-default => { root.picked(i); menu.close(); }
+                    background: ita.has-hover ? Theme.surface-3 : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: opt;
+                            color: i == root.selected ? Theme.accent : Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        if i == root.selected: VerticalLayout {
+                            alignment: center;
+                            Icon { commands: Icons.check; tint: Theme.accent; width: 14px; height: 14px; }
+                        }
+                    }
+                    ita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.picked(i); }
+                    }
+                }
+            }
+        }
+    }
+}

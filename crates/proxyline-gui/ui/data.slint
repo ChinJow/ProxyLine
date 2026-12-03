@@ -27,6 +27,13 @@ export struct RuleRow {
     target: string,
 }
 
+export struct AppRow {
+    name: string,
+    path: string,
+    system: bool,
+    selected: bool,
+}
+
 export struct LogRow {
     time: string,
     // 0 debug, 1 info, 2 warn, 3 error

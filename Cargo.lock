@@ -4383,6 +4383,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "proxyline",
+ "proxyline-capture",
  "proxyline-core",
  "slint",
  "slint-build",

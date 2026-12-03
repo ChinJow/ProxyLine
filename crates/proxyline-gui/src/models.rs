@@ -15,7 +15,7 @@ use proxyline_core::parse::{self, Protocol};
 use proxyline_core::stats::StatsSnapshot;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{AppWindow, EngineState, LogRow, PoolRow, RuleRow, Stats, UpstreamRow};
+use crate::{AppRow, AppWindow, EngineState, LogRow, PoolRow, RuleRow, Stats, UpstreamRow};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackendState {
@@ -151,6 +151,36 @@ pub fn parse_target(t: &str, s: &Snapshot) -> Result<Target, String> {
         _ => None,
     };
     up.map(|u| Target::Upstream(u.id)).ok_or_else(|| format!("unknown target {t:?}: use Direct, a pool name or an upstream's local port"))
+}
+
+/// Proxy targets the Rules page offers, as (value for [`parse_target`], label). No Direct.
+pub fn rule_targets(s: &Snapshot) -> Vec<(String, String)> {
+    let pools = s.pools.iter().map(|p| {
+        let port = p.pool.listen_port.map_or(String::new(), |port| format!(", port {port}"));
+        (p.pool.name.clone(), format!("{}  ·  pool of {}{port}", p.pool.name, p.pool.members.len()))
+    });
+    let ups = s.upstreams.iter().map(|u| {
+        let value = u.local_port.map_or(format!("#{}", u.id), |p| p.to_string());
+        let label = format!("{value}  ·  {}", address(&u.host, u.port));
+        (value, label)
+    });
+    pools.chain(ups).collect()
+}
+
+/// Ops that add `rules`. They must send traffic through a proxy, so Direct is refused and
+/// Exclude mode (where a match means Direct) is switched to Include first.
+pub fn add_rules_ops(s: &Snapshot, rules: Vec<Rule>) -> Result<Vec<EngineOp>, String> {
+    if rules.iter().any(|r| r.target == Target::Direct) {
+        return Err("rules send traffic through a proxy: pick a pool or a local port".into());
+    }
+    let mut ops = Vec::new();
+    if s.capture.mode == CaptureMode::Exclude {
+        let mut capture = s.capture.clone();
+        capture.mode = CaptureMode::Include;
+        ops.push(EngineOp::SetCapture { capture });
+    }
+    ops.extend(rules.into_iter().map(|rule| EngineOp::UpsertRule { index: None, rule }));
+    Ok(ops)
 }
 
 pub fn rule_from(kind: i32, pattern: &str, target: Target) -> Result<Rule, String> {
@@ -337,6 +367,8 @@ pub struct Models {
     pub logs: Rc<VecModel<LogRow>>,
     pub recent: Rc<VecModel<LogRow>>,
     pub warnings: Rc<VecModel<SharedString>>,
+    pub targets: Rc<VecModel<SharedString>>,
+    pub target_labels: Rc<VecModel<SharedString>>,
 }
 
 impl Models {
@@ -348,6 +380,8 @@ impl Models {
             logs: Rc::new(VecModel::default()),
             recent: Rc::new(VecModel::default()),
             warnings: Rc::new(VecModel::default()),
+            targets: Rc::new(VecModel::default()),
+            target_labels: Rc::new(VecModel::default()),
         }
     }
 
@@ -363,6 +397,8 @@ impl Models {
         ui.set_logs(ModelRc::from(self.logs.clone()));
         ui.set_recent_logs(ModelRc::from(self.recent.clone()));
         ui.set_warnings(ModelRc::from(self.warnings.clone()));
+        ui.set_rule_targets(ModelRc::from(self.targets.clone()));
+        ui.set_rule_target_labels(ModelRc::from(self.target_labels.clone()));
     }
 
     pub fn apply(&self, ui: &AppWindow, s: &Snapshot) {
@@ -380,6 +416,9 @@ impl Models {
             }),
         );
         sync_model(&self.rules, s.rules.iter().map(|r| rule_row(r, s)));
+        let targets = rule_targets(s);
+        sync_model(&self.targets, targets.iter().map(|(v, _)| SharedString::from(v.as_str())));
+        sync_model(&self.target_labels, targets.iter().map(|(_, l)| SharedString::from(l.as_str())));
         sync_model(&self.warnings, s.warnings.iter().map(|w| SharedString::from(w.as_str())));
         ui.set_stats(stats(s));
         ui.set_include_mode(s.capture.mode == CaptureMode::Include);
@@ -445,11 +484,96 @@ pub fn wire_copy(ui: &AppWindow, snap: Rc<RefCell<Option<Snapshot>>>) {
     });
 }
 
+/// The Rules page's app picker: running programs, a search filter and a checked set.
+#[derive(Default)]
+struct Picker {
+    all: Vec<proxyline_capture::RunningApp>,
+    picked: Vec<String>,
+    query: String,
+}
+
+impl Picker {
+    fn rows(&self) -> Vec<AppRow> {
+        let q = self.query.trim().to_lowercase();
+        self.all
+            .iter()
+            .map(|a| (a, a.path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()))
+            .filter(|(a, path)| q.is_empty() || a.name.to_lowercase().contains(&q) || path.to_lowercase().contains(&q))
+            .map(|(a, path)| AppRow {
+                name: a.name.as_str().into(),
+                path: path.into(),
+                system: a.system,
+                selected: self.picked.contains(&a.name),
+            })
+            .collect()
+    }
+}
+
+/// Wires the app picker. `add-apps` sends one `App` rule per checked program (skipping
+/// programs that already have one) through the chosen proxy target.
+pub fn wire_apps(ui: &AppWindow, snap: Rc<RefCell<Option<Snapshot>>>, apply: Rc<dyn Fn(EngineOp)>) {
+    let model = Rc::new(VecModel::<AppRow>::default());
+    ui.set_apps(ModelRc::from(model.clone()));
+    let picker = Rc::new(RefCell::new(Picker::default()));
+    let show = {
+        let (w, picker, model) = (ui.as_weak(), picker.clone(), model.clone());
+        move || {
+            let p = picker.borrow();
+            sync_model(&model, p.rows());
+            if let Some(ui) = w.upgrade() {
+                ui.set_apps_selected(p.picked.len() as i32);
+            }
+        }
+    };
+    let show = Rc::new(show);
+    let (p, f) = (picker.clone(), show.clone());
+    ui.on_load_apps(move || {
+        let mut p = p.borrow_mut();
+        p.all = proxyline_capture::running_apps();
+        let Picker { all, picked, .. } = &mut *p;
+        picked.retain(|n| all.iter().any(|a| &a.name == n));
+        drop(p);
+        f();
+    });
+    let (p, f) = (picker.clone(), show.clone());
+    ui.on_filter_apps(move |q| {
+        p.borrow_mut().query = q.to_string();
+        f();
+    });
+    let (p, f) = (picker.clone(), show.clone());
+    ui.on_toggle_app(move |name| {
+        let mut p = p.borrow_mut();
+        match p.picked.iter().position(|n| n == name.as_str()) {
+            Some(i) => drop(p.picked.remove(i)),
+            None => p.picked.push(name.to_string()),
+        }
+        drop(p);
+        f();
+    });
+    let w = ui.as_weak();
+    ui.on_add_apps(move |target| {
+        let names = std::mem::take(&mut picker.borrow_mut().picked);
+        show();
+        let ops = snap.borrow().as_ref().map(|s| {
+            let target = parse_target(&target, s)?;
+            let has = |n: &str| s.rules.iter().any(|r| matches!(&r.matcher, RuleMatch::App(p) if p.eq_ignore_ascii_case(n)));
+            let rules = names.iter().filter(|n| !has(n)).map(|n| Rule { matcher: RuleMatch::App(n.clone()), target: target.clone() });
+            add_rules_ops(s, rules.collect())
+        });
+        match ops {
+            Some(Ok(ops)) => ops.into_iter().for_each(|op| apply(op)),
+            Some(Err(e)) => show_error(&w, &e),
+            None => show_error(&w, "the engine is not running"),
+        }
+    });
+}
+
 /// Wires every op callback. `snap` is the latest snapshot (ops that edit a pool/capture/health
 /// start from it); `apply` sends the op to the backend.
 pub fn wire_callbacks(ui: &AppWindow, snap: Rc<RefCell<Option<Snapshot>>>, apply: Rc<dyn Fn(EngineOp)>) {
     for kind in OpKind::ALL {
         let (w, s, a) = (ui.as_weak(), snap.clone(), apply.clone());
+        let (w2, s2, a2) = (w.clone(), s.clone(), a.clone());
         // Each arm builds its op from the current snapshot, or shows why it can't.
         let with = move |f: &dyn Fn(&Snapshot) -> Result<EngineOp, String>| {
             let op = s.borrow().as_ref().map(f);
@@ -520,7 +644,12 @@ pub fn wire_callbacks(ui: &AppWindow, snap: Rc<RefCell<Option<Snapshot>>>, apply
             OpKind::RemovePool => ui.on_remove_pool(move |name| with(&|_| Ok(EngineOp::RemovePool { name: name.to_string() }))),
             OpKind::Rotate => ui.on_rotate_pool(move |name| with(&|_| Ok(EngineOp::Rotate { pool: name.to_string() }))),
             OpKind::UpsertRule => ui.on_add_rule(move |kind, pattern, target| {
-                with(&|s| Ok(EngineOp::UpsertRule { index: None, rule: rule_from(kind, &pattern, parse_target(&target, s)?)? }))
+                let ops = s2.borrow().as_ref().map(|s| add_rules_ops(s, vec![rule_from(kind, &pattern, parse_target(&target, s)?)?]));
+                match ops {
+                    Some(Ok(ops)) => ops.into_iter().for_each(|op| a2(op)),
+                    Some(Err(e)) => show_error(&w2, &e),
+                    None => show_error(&w2, "the engine is not running"),
+                }
             }),
             OpKind::MoveRule => ui.on_move_rule(move |index, delta| {
                 with(&|_| match usize::try_from(index + delta) {
@@ -755,6 +884,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn app_rules_go_through_a_proxy_only() {
+        let e = engine(&tmp("proxy-only"));
+        let mut s = e.snapshot(u64::MAX);
+        let vals: Vec<String> = rule_targets(&s).into_iter().map(|(v, _)| v).collect();
+        assert_eq!(vals, ["p", "#1", "#2"], "pools, then upstreams; never Direct");
+        let app = |t| Rule { matcher: RuleMatch::App("game.exe".into()), target: t };
+        assert!(add_rules_ops(&s, vec![app(Target::Direct)]).is_err());
+        assert_eq!(add_rules_ops(&s, vec![app(Target::Pool("p".into()))]).unwrap().len(), 1);
+        s.capture.mode = CaptureMode::Exclude;
+        let ops = add_rules_ops(&s, vec![app(Target::Pool("p".into()))]).unwrap();
+        assert!(matches!(&ops[0], EngineOp::SetCapture { capture } if capture.mode == CaptureMode::Include));
+        assert!(matches!(&ops[1], EngineOp::UpsertRule { index: None, .. }));
+    }
+
+    #[test]
+    fn picker_filters_and_keeps_checks() {
+        let app = |n: &str, p: Option<&str>, system| proxyline_capture::RunningApp { name: n.into(), path: p.map(Into::into), system };
+        let mut p = Picker {
+            all: vec![app("chrome.exe", Some(r"C:\Program Files\Google\chrome.exe"), false), app("svchost.exe", None, true)],
+            picked: vec!["svchost.exe".into()],
+            query: String::new(),
+        };
+        assert_eq!(p.rows().len(), 2);
+        p.query = "GOOGLE".into(); // path match, case-insensitive
+        assert_eq!(p.rows().iter().map(|r| r.name.to_string()).collect::<Vec<_>>(), ["chrome.exe"]);
+        p.query = "svc".into();
+        assert!(p.rows()[0].selected && p.rows()[0].system);
     }
 
     /// A config-backed engine with upstreams 1-2 and pool "p".

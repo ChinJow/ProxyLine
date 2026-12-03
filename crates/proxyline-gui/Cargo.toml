@@ -10,6 +10,8 @@ slint = { version = "~1.18", default-features = false, features = ["std", "compa
 proxyline-core = { path = "../proxyline-core" }
 # `proxyline::capture`: OS capture for the embedded (Local) engine.
 proxyline = { path = "../proxyline", default-features = false }
+# Running-program list for the Rules page's app picker.
+proxyline-capture = { path = "../proxyline-capture" }
 # Already in the tree via slint's winit backend.
 arboard = { version = "3", default-features = false }
 tokio.workspace = true

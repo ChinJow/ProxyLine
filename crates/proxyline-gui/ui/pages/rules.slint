@@ -1,7 +1,48 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
-import { Card, SectionTitle, Pill, Button, Field, Segmented, Icon, Callout } from "../widgets.slint";
-import { RuleRow, Labels } from "../data.slint";
+import { Card, SectionTitle, Pill, Button, Field, Segmented, Icon, Callout, Dropdown } from "../widgets.slint";
+import { RuleRow, AppRow, Labels } from "../data.slint";
+
+component AppItem inherits Rectangle {
+    in property <AppRow> app;
+    callback toggle();
+
+    height: 44px;
+    border-radius: 8px;
+    background: root.app.selected ? Theme.accent.with-alpha(0.10) : ta.has-hover ? Theme.surface-2 : transparent;
+    animate background { duration: 120ms; easing: ease-out; }
+    accessible-role: checkbox;
+    accessible-checked: root.app.selected;
+    accessible-label: root.app.name;
+    accessible-action-default => { root.toggle(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(); } }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                background: root.app.selected ? Theme.accent : transparent;
+                border-width: 1.5px;
+                border-color: root.app.selected ? Theme.accent : Theme.border-strong;
+                if root.app.selected: Icon { commands: Icons.check; tint: Theme.bg; width: 14px; height: 14px; x: 2px; y: 2px; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Text { text: root.app.name; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+            if root.app.path != "": Text { text: root.app.path; color: Theme.text-dim; font-size: 11px; font-family: Theme.font-mono; overflow: elide; }
+        }
+        if root.app.system: VerticalLayout { alignment: center; Pill { text: "System"; tone: Theme.text-muted; } }
+    }
+}
 
 component RuleItem inherits Rectangle {
     in property <RuleRow> rule;
@@ -63,14 +104,28 @@ component RuleItem inherits Rectangle {
 export component RulesPage {
     in property <[RuleRow]> rules;
     in property <bool> include-mode;
+    /// Proxy targets (pool names / local ports) and their labels. Never "Direct".
+    in property <[string]> targets;
+    in property <[string]> target-labels;
+    in property <[AppRow]> apps;
+    in property <int> apps-selected;
     callback set-include-mode(bool);
     callback add-rule(int, string, string);
     callback move-rule(int, int);
     callback remove-rule(int);
+    callback load-apps();
+    callback filter-apps(string);
+    callback toggle-app(string);
+    callback add-apps(string);
 
     property <int> kind: 1;
     property <string> pattern;
-    property <string> target: "Direct";
+    property <int> target-idx: 0;
+    property <bool> has-target: root.target-idx < root.targets.length;
+    property <string> target-text: root.has-target ? root.target-labels[root.target-idx] : "Add a proxy first";
+    property <bool> picker-open;
+    property <string> query;
+    changed query => { root.filter-apps(root.query); }
     property <[string]> hints: ["chrome.exe or full path", "example.com or *.example.com", "10.0.0.0/8 or 2001:db8::/32", "(matches everything)"];
 
     VerticalLayout {
@@ -79,23 +134,27 @@ export component RulesPage {
             vertical-stretch: 0;
             spacing: 16px;
             Card {
-                width: 360px;
+                width: 320px;
                 VerticalLayout {
                     padding: 18px;
                     spacing: 10px;
-                    SectionTitle { text: "ROUTING MODE"; }
-                    Segmented {
-                        options: ["Include", "Exclude"];
-                        selected: root.include-mode ? 0 : 1;
-                        changed(i) => { root.set-include-mode(i == 0); }
-                    }
+                    SectionTitle { text: "APPS THROUGH PROXY"; }
                     Text {
-                        text: root.include-mode
-                            ? "Only matching traffic is proxied. Everything else goes Direct."
-                            : "Matching apps go Direct. Everything else goes to the default target.";
+                        text: "Pick running programs. They always go through a proxy and never connect directly. Other traffic is untouched.";
                         font-size: 12px;
                         color: Theme.text-muted;
                         wrap: word-wrap;
+                    }
+                    Button {
+                        text: "Pick running apps";
+                        icon: Icons.plus;
+                        primary: true;
+                        clicked => {
+                            root.query = "";
+                            root.filter-apps("");
+                            root.load-apps();
+                            root.picker-open = true;
+                        }
                     }
                 }
             }
@@ -104,7 +163,7 @@ export component RulesPage {
                 VerticalLayout {
                     padding: 18px;
                     spacing: 10px;
-                    SectionTitle { text: "ADD RULE"; }
+                    SectionTitle { text: "ADD RULE BY NAME"; }
                     HorizontalLayout {
                         spacing: 10px;
                         Segmented {
@@ -124,27 +183,40 @@ export component RulesPage {
                     }
                     HorizontalLayout {
                         spacing: 10px;
-                        Text { text: "Target"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
-                        Field {
-                            horizontal-stretch: 1;
-                            text <=> root.target;
-                            mono: true;
-                            placeholder: "Direct, pool name, or local port";
-                            label: "Rule target";
+                        Text { text: "Through proxy"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                        Dropdown {
+                            text: root.target-text;
+                            options: root.target-labels;
+                            selected: root.target-idx;
+                            enabled: root.targets.length > 0;
+                            menu-width: 300px;
+                            picked(i) => { root.target-idx = i; }
                         }
+                        Rectangle { horizontal-stretch: 1; }
                         Button {
                             text: "Add rule";
                             icon: Icons.plus;
                             primary: true;
-                            enabled: (root.kind == 3 || root.pattern != "") && root.target != "";
+                            enabled: (root.kind == 3 || root.pattern != "") && root.has-target;
                             clicked => {
-                                root.add-rule(root.kind, root.pattern, root.target);
+                                root.add-rule(root.kind, root.pattern, root.targets[root.target-idx]);
                                 root.pattern = "";
                             }
                         }
                     }
                 }
             }
+        }
+
+        if !root.include-mode: HorizontalLayout {
+            spacing: 10px;
+            Callout {
+                horizontal-stretch: 1;
+                tone: Theme.warn;
+                title: "Exclude mode is on";
+                text: "It was set from the TUI or config: matching traffic goes Direct. Switch to Include so rules send traffic through a proxy.";
+            }
+            VerticalLayout { alignment: center; Button { text: "Use Include"; clicked => { root.set-include-mode(true); } } }
         }
 
         HorizontalLayout {
@@ -157,7 +229,7 @@ export component RulesPage {
         if root.rules.length == 0: Callout {
             tone: Theme.info;
             title: "No rules yet";
-            text: root.include-mode ? "In include mode nothing is proxied until you add a rule." : "In exclude mode everything goes to the default target.";
+            text: "Nothing is proxied by capture until you pick an app or add a rule.";
         }
 
         ScrollView {
@@ -173,6 +245,90 @@ export component RulesPage {
                     last: i == root.rules.length - 1;
                     move(d) => { root.move-rule(i, d); }
                     remove => { root.remove-rule(i); }
+                }
+            }
+        }
+    }
+
+    if root.picker-open: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000080;
+        TouchArea { clicked => { root.picker-open = false; } }
+        Card {
+            width: min(680px, parent.width - 40px);
+            height: min(560px, parent.height - 40px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000080;
+            TouchArea { }
+            VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text { text: "Pick apps to send through a proxy"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                Text {
+                    text: "Running programs, including system ones. Rules match the program name, so every copy of it is covered.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        horizontal-stretch: 1;
+                        text <=> root.query;
+                        placeholder: "Search by name or path";
+                        label: "Search apps";
+                    }
+                    Button {
+                        text: "Refresh";
+                        icon: Icons.rotate;
+                        clicked => { root.load-apps(); }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    if root.apps.length == 0: Text {
+                        text: root.query == "" ? "No programs found." : "No program matches \"" + root.query + "\".";
+                        color: Theme.text-dim;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    ListView {
+                        for a in root.apps: AppItem {
+                            app: a;
+                            toggle => { root.toggle-app(a.name); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Through proxy"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                    Dropdown {
+                        text: root.target-text;
+                        options: root.target-labels;
+                        selected: root.target-idx;
+                        enabled: root.targets.length > 0;
+                        menu-width: 300px;
+                        picked(i) => { root.target-idx = i; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: "Cancel"; clicked => { root.picker-open = false; } }
+                    Button {
+                        text: root.apps-selected == 0 ? "Add apps" : "Add " + root.apps-selected + (root.apps-selected == 1 ? " app" : " apps");
+                        icon: Icons.plus;
+                        primary: true;
+                        enabled: root.apps-selected > 0 && root.has-target;
+                        clicked => {
+                            root.add-apps(root.targets[root.target-idx]);
+                            root.picker-open = false;
+                        }
+                    }
                 }
             }
         }

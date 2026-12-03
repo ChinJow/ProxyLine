@@ -253,3 +253,119 @@ mod mac {
         None
     }
 }
+
+/// A running program, for the GUI's app picker. `name` is what an `App` rule matches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningApp {
+    pub name: String,
+    pub path: Option<std::path::PathBuf>,
+    /// OS component, or a process this user can't inspect (service, other user).
+    pub system: bool,
+}
+
+/// Running programs, one per file name (case-insensitive), user apps first, then by name.
+pub fn running_apps() -> Vec<RunningApp> {
+    let mut apps: Vec<RunningApp> = Vec::new();
+    for a in list() {
+        if a.name.is_empty() {
+            continue;
+        }
+        match apps.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&a.name)) {
+            // Keep the most informative entry (a readable path wins).
+            Some(x) if x.path.is_none() && a.path.is_some() => *x = a,
+            Some(_) => {}
+            None => apps.push(a),
+        }
+    }
+    apps.sort_by_cached_key(|a| (a.system, a.name.to_lowercase()));
+    apps
+}
+
+#[cfg(windows)]
+fn list() -> Vec<RunningApp> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase();
+    let mut out = Vec::new();
+    // SAFETY: plain Win32 snapshot walk; `e.dwSize` is set and the handle is closed below.
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap, &mut e).is_ok();
+        while ok {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            let name = String::from_utf16_lossy(&e.szExeFile[..n]);
+            let pid = e.th32ProcessID;
+            // pid 0/4 are the Idle and System pseudo-processes.
+            if pid > 4 {
+                let path = win::exe_path(pid);
+                let system = path.as_ref().is_none_or(|p| p.to_string_lossy().to_lowercase().starts_with(&windir));
+                out.push(RunningApp { name, path, system });
+            }
+            ok = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn list() -> Vec<RunningApp> {
+    let Ok(dir) = std::fs::read_dir("/proc") else { return vec![] };
+    dir.flatten()
+        .filter(|d| d.file_name().to_str().is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit())))
+        .filter_map(|d| {
+            let path = std::fs::read_link(d.path().join("exe")).ok();
+            let name = match &path {
+                Some(p) => p.file_name()?.to_string_lossy().into_owned(),
+                // Another user's process: fall back to comm. Kernel threads (empty cmdline) are skipped.
+                None => {
+                    std::fs::read(d.path().join("cmdline")).ok().filter(|c| !c.is_empty())?;
+                    std::fs::read_to_string(d.path().join("comm")).ok()?.trim().to_owned()
+                }
+            };
+            // Unreadable exe = root/other user (daemons, services).
+            let system = path.is_none();
+            Some(RunningApp { name, path, system })
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn list() -> Vec<RunningApp> {
+    unsafe extern "C" {
+        fn proc_listpids(kind: u32, typeinfo: u32, buffer: *mut std::ffi::c_void, buffersize: std::ffi::c_int) -> std::ffi::c_int;
+    }
+    let mut pids = vec![0i32; 8192];
+    // SAFETY: pids has the stated number of writable bytes.
+    let n = unsafe { proc_listpids(1, 0, pids.as_mut_ptr().cast(), (pids.len() * 4) as std::ffi::c_int) };
+    pids.iter()
+        .take((n.max(0) / 4) as usize)
+        .filter(|&&p| p > 0)
+        .filter_map(|&pid| {
+            let path = mac::exe_path(pid as u32)?;
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let system = ["/System/", "/usr/", "/sbin/", "/bin/", "/Library/Apple/"].iter().any(|p| path.starts_with(p));
+            Some(RunningApp { name, path: Some(path), system })
+        })
+        .collect()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn list() -> Vec<RunningApp> {
+    vec![]
+}
+
+#[cfg(test)]
+#[test]
+fn running_apps_lists_this_test_binary() {
+    let me = std::env::current_exe().unwrap();
+    let me = me.file_name().unwrap().to_string_lossy();
+    let apps = running_apps();
+    assert!(apps.iter().any(|a| a.name.eq_ignore_ascii_case(&me) && !a.system), "{me} not in {} apps", apps.len());
+    let mut names: Vec<_> = apps.iter().map(|a| a.name.to_lowercase()).collect();
+    names.dedup();
+    assert_eq!(names.len(), apps.len(), "one entry per name");
+}

@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
 import { Icon, Button, Dot, Page, Callout } from "widgets.slint";
-import { EngineState, UpstreamRow, PoolRow, RuleRow, LogRow, Stats } from "data.slint";
+import { EngineState, UpstreamRow, PoolRow, RuleRow, AppRow, LogRow, Stats } from "data.slint";
 import { Splash, LogoMark } from "splash.slint";
 import { DashboardPage } from "pages/dashboard.slint";
 import { ProxiesPage } from "pages/proxies.slint";
@@ -9,7 +9,7 @@ import { RulesPage } from "pages/rules.slint";
 import { LogsPage } from "pages/logs.slint";
 import { SettingsPage } from "pages/settings.slint";
 
-export { Theme, EngineState, UpstreamRow, PoolRow, RuleRow, LogRow, Stats }
+export { Theme, EngineState, UpstreamRow, PoolRow, RuleRow, AppRow, LogRow, Stats }
 
 component NavItem {
     in property <string> label;
@@ -95,6 +95,10 @@ export component AppWindow inherits Window {
     // last failed op / engine error (cleared by the next successful op)
     in property <string> op-error;
     in property <bool> include-mode: true;
+    in property <[string]> rule-targets;
+    in property <[string]> rule-target-labels;
+    in property <[AppRow]> apps;
+    in property <int> apps-selected;
     in property <bool> capture-enabled;
     in property <string> capture-error;
     in property <string> accent-hex: "#F2A65A";
@@ -125,6 +129,10 @@ export component AppWindow inherits Window {
     callback move-rule(int, int);
     callback remove-rule(int);
     callback set-include-mode(bool);
+    callback load-apps();
+    callback filter-apps(string);
+    callback toggle-app(string);
+    callback add-apps(string);
     callback set-capture(bool);
     callback set-health(int, int, int, string);
     callback set-bind-addr(string);
@@ -391,6 +399,14 @@ export component AppWindow inherits Window {
                     RulesPage {
                         rules: root.rules;
                         include-mode: root.include-mode;
+                targets: root.rule-targets;
+                target-labels: root.rule-target-labels;
+                apps: root.apps;
+                apps-selected: root.apps-selected;
+                load-apps => { root.load-apps(); }
+                filter-apps(q) => { root.filter-apps(q); }
+                toggle-app(n) => { root.toggle-app(n); }
+                add-apps(t) => { root.add-apps(t); }
                         set-include-mode(b) => { root.set-include-mode(b); }
                         add-rule(k, p, t) => { root.add-rule(k, p, t); }
                         move-rule(i, d) => { root.move-rule(i, d); }

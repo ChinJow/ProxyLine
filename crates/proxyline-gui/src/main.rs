@@ -97,6 +97,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let tx = cmd_tx.clone();
     models::wire_callbacks(&ui, gui.snap.clone(), Rc::new(move |op| drop(tx.send(Cmd::Op(op)))));
     models::wire_copy(&ui, gui.snap.clone());
+    let tx = cmd_tx.clone();
+    models::wire_apps(&ui, gui.snap.clone(), Rc::new(move |op| drop(tx.send(Cmd::Op(op)))));
     let g = gui.clone();
     ui.on_proxy_filter_changed(move || {
         if let (Some(ui), Some(s)) = (g.ui.upgrade(), g.snap.borrow().as_ref()) {

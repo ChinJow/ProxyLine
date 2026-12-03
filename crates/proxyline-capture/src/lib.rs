@@ -47,6 +47,7 @@ use tokio::sync::mpsc;
 mod nft;
 #[cfg_attr(not(feature = "windivert"), allow(dead_code))]
 mod procinfo;
+pub use procinfo::{RunningApp, running_apps};
 #[cfg(all(windows, feature = "windivert"))]
 mod reflect;
 
