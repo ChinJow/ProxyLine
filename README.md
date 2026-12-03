@@ -13,6 +13,8 @@ A fast proxy bridge and rotator written in Rust, with a desktop GUI, a terminal 
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
 ![GUI](https://img.shields.io/badge/GUI-Slint-2379F4)
 ![TUI](https://img.shields.io/badge/TUI-ratatui-8A2BE2)
+[![Release](https://img.shields.io/github/v/release/ChinJow/ProxyLine)](https://github.com/ChinJow/ProxyLine/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ChinJow/ProxyLine/total)](https://github.com/ChinJow/ProxyLine/releases)
 
 <img src="docs/images/dashboard.png" alt="ProxyLine dashboard: live traffic graph, data used, uptime, upstream health" width="860">
 
@@ -53,7 +55,12 @@ It gives you plain local ports that every app can use.
 
 ## Quick start
 
-### Build
+### Download (Windows)
+
+Get **`ProxyLine-v0.1.0-windows-x64.zip`** from [Releases](https://github.com/ChinJow/ProxyLine/releases/latest).
+Unzip it and run `proxyline-gui.exe`. No installer and no VC++ runtime needed.
+
+### Build from source (Windows, Linux, macOS)
 
 You need [Rust](https://rustup.rs) 1.85 or newer (edition 2024).
 
@@ -237,6 +244,6 @@ ProxyLine is a networking tool. Use it only with proxies and networks you are al
 - filter, เปลี่ยน protocol หรือลบทีละหลายตัวได้ และกดปุ่มเดียวเพื่อก็อปลิสต์ proxy local ทั้งหมด
 - (ทางเลือก) ส่งเฉพาะบางแอป, โดเมน หรือ IP ผ่าน proxy ได้โดยไม่ต้องตั้งค่าในแอป ต้องรันแบบ admin/root
 
-เริ่มใช้: `cargo build --release` จากนั้นเปิด `proxyline-gui` หรือใช้ `proxyline import proxies.txt` แล้ว `proxyline run`
+เริ่มใช้: โหลด zip จากหน้า [Releases](https://github.com/ChinJow/ProxyLine/releases/latest) หรือ `cargo build --release` จากนั้นเปิด `proxyline-gui` หรือใช้ `proxyline import proxies.txt` แล้ว `proxyline run`
 
 </details>
