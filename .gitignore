@@ -1,0 +1,16 @@
+/target
+.env.test
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# third-party binaries (WinDivert etc.)
+/third_party/*
+!/third_party/windivert-sys/
+
+# local tooling state and secrets
+.omc/
+.freebuff/
+.claude/
+.env
+.env.*

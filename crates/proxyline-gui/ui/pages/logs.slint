@@ -1,0 +1,57 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Card, Pill } from "../widgets.slint";
+import { LogRow, Labels } from "../data.slint";
+
+export component LogsPage {
+    in property <[LogRow]> logs;
+
+    Card {
+        clip: true;
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 18px;
+                spacing: 8px;
+                Text { text: "Engine log"; font-family: Theme.font-display; font-size: 15px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                Pill { text: root.logs.length + " lines"; tone: Theme.text-muted; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Newest first · credentials are redacted"; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            ListView {
+                vertical-stretch: 1;
+                for l in root.logs: Rectangle {
+                    height: 30px;
+                    background: lta.has-hover ? Theme.surface-2 : transparent;
+                    animate background { duration: 120ms; easing: ease-out; }
+                    lta := TouchArea { }
+                    HorizontalLayout {
+                        padding-left: 18px;
+                        padding-right: 18px;
+                        spacing: 12px;
+                        Text { text: l.time; width: 70px; color: Theme.text-dim; font-family: Theme.font-mono; font-size: 12px; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            width: 58px;
+                            Pill {
+                                text: Labels.levels[l.level];
+                                mono: true;
+                                tone: l.level == 3 ? Theme.bad : l.level == 2 ? Theme.warn : l.level == 1 ? Theme.info : Theme.text-dim;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: l.text;
+                            color: l.level >= 2 ? Theme.text : Theme.text-muted;
+                            font-family: Theme.font-mono;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

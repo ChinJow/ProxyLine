@@ -1,0 +1,252 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Card, SectionTitle, Button, Field, Segmented, Toggle, Callout, Icon } from "../widgets.slint";
+
+component Swatch {
+    in property <color> color;
+    in property <bool> selected;
+    in property <string> name;
+    callback clicked;
+    width: 34px;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.selected ? root.color : ta.has-hover ? Theme.border-strong : transparent;
+        animate border-color { duration: 160ms; easing: ease-out; }
+    }
+    Rectangle {
+        property <length> s: ta.has-hover || root.selected ? 24px : 22px;
+        x: (parent.width - self.s) / 2;
+        y: (parent.height - self.s) / 2;
+        width: self.s;
+        height: self.s;
+        border-radius: self.s / 2;
+        background: root.color;
+        drop-shadow-blur: root.selected ? 10px : 0;
+        drop-shadow-color: root.color.with-alpha(0.5);
+        animate width, height, x, y, drop-shadow-blur { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SettingRow {
+    in property <string> title;
+    in property <string> detail;
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            alignment: center;
+            Text { text: root.title; color: Theme.text; font-size: 13px; font-weight: 600; }
+            Text { text: root.detail; color: Theme.text-muted; font-size: 12px; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+export component SettingsPage {
+    in property <string> accent-hex;
+    in property <bool> capture-enabled;
+    in property <string> capture-error;
+    in-out property <string> bind-addr;
+    in-out property <int> health-mode;
+    in-out property <string> health-interval;
+    in-out property <string> health-threshold;
+    in-out property <string> health-url;
+    pure callback is-loopback(string) -> bool;
+    callback set-accent(string);
+    callback set-capture(bool);
+    callback set-health(int, int, int, string);
+    callback set-bind-addr(string);
+
+    property <string> custom-hex;
+    property <[{name: string, hex: string, color: color}]> presets: [
+        { name: "Soft orange", hex: "#F2A65A", color: #F2A65A },
+        { name: "Apricot", hex: "#EE9A7C", color: #EE9A7C },
+        { name: "Honey", hex: "#E5BF6A", color: #E5BF6A },
+        { name: "Sage", hex: "#8CC79F", color: #8CC79F },
+        { name: "Teal", hex: "#5EC2BD", color: #5EC2BD },
+        { name: "Sky", hex: "#7FAEEF", color: #7FAEEF },
+        { name: "Lavender", hex: "#A99CF0", color: #A99CF0 },
+        { name: "Rose", hex: "#E38DB2", color: #E38DB2 },
+    ];
+    property <bool> interval-ok: root.health-interval.is-float() && root.health-interval.to-float() >= 1;
+    property <bool> threshold-ok: root.health-threshold.is-float() && root.health-threshold.to-float() >= 1;
+
+    ScrollView {
+        VerticalLayout {
+            spacing: 16px;
+            padding-right: 8px;
+            alignment: start;
+
+            Card {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    SectionTitle { text: "APPEARANCE"; }
+                    SettingRow {
+                        title: "Accent color";
+                        detail: "Drives buttons, highlights and the traffic graph. Dark theme only.";
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for p in root.presets: Swatch {
+                                color: p.color;
+                                name: p.name;
+                                selected: p.hex == root.accent-hex;
+                                clicked => { root.set-accent(p.hex); }
+                            }
+                        }
+                    }
+                    SettingRow {
+                        title: "Custom color";
+                        detail: "Any hex value, e.g. #F2A65A.";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 8px;
+                                background: Theme.accent;
+                                border-width: 1px;
+                                border-color: Theme.border-strong;
+                                animate background { duration: 250ms; easing: ease-out; }
+                            }
+                            Field {
+                                width: 130px;
+                                text <=> root.custom-hex;
+                                mono: true;
+                                placeholder: root.accent-hex;
+                                label: "Custom accent hex";
+                                accepted => { if self.text != "" { root.set-accent(self.text); } }
+                            }
+                            Button {
+                                text: "Apply";
+                                enabled: root.custom-hex != "";
+                                clicked => { root.set-accent(root.custom-hex); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    SectionTitle { text: "HEALTH CHECKS"; }
+                    SettingRow {
+                        title: "Check method";
+                        detail: "Handshake only, or fetch a URL through each upstream.";
+                        Segmented {
+                            width: 220px;
+                            options: ["Handshake", "URL"];
+                            selected: root.health-mode;
+                            changed(i) => { root.health-mode = i; }
+                        }
+                    }
+                    SettingRow {
+                        title: "Check URL";
+                        detail: "Used only in URL mode.";
+                        Field {
+                            width: 300px;
+                            text <=> root.health-url;
+                            mono: true;
+                            enabled: root.health-mode == 1;
+                            placeholder: "http://www.gstatic.com/generate_204";
+                            label: "Health check URL";
+                        }
+                    }
+                    SettingRow {
+                        title: "Interval and threshold";
+                        detail: "Seconds between checks · consecutive failures before an upstream is marked dead.";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field { width: 90px; text <=> root.health-interval; mono: true; invalid: !root.interval-ok; placeholder: "30"; label: "Interval seconds"; }
+                            Field { width: 90px; text <=> root.health-threshold; mono: true; invalid: !root.threshold-ok; placeholder: "3"; label: "Failure threshold"; }
+                            Button {
+                                text: "Save";
+                                primary: true;
+                                enabled: root.interval-ok && root.threshold-ok;
+                                clicked => {
+                                    root.set-health(root.health-mode, root.health-interval.to-float(), root.health-threshold.to-float(), root.health-url);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    SectionTitle { text: "CAPTURE"; }
+                    SettingRow {
+                        title: "System capture (split tunnel)";
+                        detail: "Route app, domain and IP rules through proxies at the OS level. Needs administrator rights.";
+                        VerticalLayout {
+                            alignment: center;
+                            Toggle {
+                                checked: root.capture-enabled;
+                                label: "System capture";
+                                toggled(on) => { root.set-capture(on); }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: root.capture-error != "" ? err.preferred-height : 0;
+                        opacity: root.capture-error != "" ? 1 : 0;
+                        clip: true;
+                        animate height { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        animate opacity { duration: 200ms; easing: ease-out; }
+                        err := Callout {
+                            y: 0;
+                            height: self.preferred-height;
+                            tone: Theme.bad;
+                            title: "Capture could not start";
+                            text: root.capture-error;
+                        }
+                    }
+                }
+            }
+
+            Card {
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 16px;
+                    SectionTitle { text: "NETWORK"; }
+                    SettingRow {
+                        title: "Listener bind address";
+                        detail: "Where local proxy ports listen. Keep 127.0.0.1 unless you trust your network.";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field {
+                                width: 180px;
+                                text <=> root.bind-addr;
+                                mono: true;
+                                invalid: !root.is-loopback(root.bind-addr);
+                                placeholder: "127.0.0.1";
+                                label: "Bind address";
+                            }
+                            Button { text: "Apply"; clicked => { root.set-bind-addr(root.bind-addr); } }
+                        }
+                    }
+                    if !root.is-loopback(root.bind-addr): Callout {
+                        tone: Theme.warn;
+                        title: "Not a loopback address";
+                        text: "Ports bound to " + root.bind-addr + " are reachable from other machines, and inbound connections need no credentials.";
+                    }
+                }
+            }
+        }
+    }
+}

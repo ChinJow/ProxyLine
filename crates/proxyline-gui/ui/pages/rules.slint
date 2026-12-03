@@ -1,0 +1,180 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Card, SectionTitle, Pill, Button, Field, Segmented, Icon, Callout } from "../widgets.slint";
+import { RuleRow, Labels } from "../data.slint";
+
+component RuleItem inherits Rectangle {
+    in property <RuleRow> rule;
+    in property <int> index;
+    in property <bool> first;
+    in property <bool> last;
+    callback move(int);
+    callback remove();
+
+    height: 48px;
+    border-radius: 10px;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    animate background, border-color { duration: 140ms; easing: ease-out; }
+    ta := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 7px;
+                background: Theme.surface-3;
+                Text { text: root.index + 1; color: Theme.text-muted; font-family: Theme.font-mono; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        VerticalLayout { alignment: center; width: 66px; Pill { text: Labels.rule-kinds[root.rule.kind]; tone: Theme.info; } }
+        Text {
+            horizontal-stretch: 1;
+            text: root.rule.kind == 3 ? "any captured connection" : root.rule.pattern;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: root.rule.kind == 3 ? Theme.text-muted : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout { alignment: center; Icon { commands: Icons.arrow; tint: Theme.text-dim; width: 16px; height: 16px; } }
+        VerticalLayout {
+            alignment: center;
+            width: 130px;
+            Pill { text: root.rule.target; tone: root.rule.target == "Direct" ? Theme.text-muted : Theme.accent; }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            opacity: ta.has-hover || up.has-hover || dn.has-hover || del.has-hover ? 1 : 0.35;
+            animate opacity { duration: 140ms; easing: ease-out; }
+            VerticalLayout { alignment: center; up := Button { icon: Icons.up; compact: true; width: 28px; enabled: !root.first; clicked => { root.move(-1); } } }
+            VerticalLayout { alignment: center; dn := Button { icon: Icons.down; compact: true; width: 28px; enabled: !root.last; clicked => { root.move(1); } } }
+            VerticalLayout { alignment: center; del := Button { icon: Icons.trash; compact: true; danger: true; width: 28px; clicked => { root.remove(); } } }
+        }
+    }
+}
+
+export component RulesPage {
+    in property <[RuleRow]> rules;
+    in property <bool> include-mode;
+    callback set-include-mode(bool);
+    callback add-rule(int, string, string);
+    callback move-rule(int, int);
+    callback remove-rule(int);
+
+    property <int> kind: 1;
+    property <string> pattern;
+    property <string> target: "Direct";
+    property <[string]> hints: ["chrome.exe or full path", "example.com or *.example.com", "10.0.0.0/8 or 2001:db8::/32", "(matches everything)"];
+
+    VerticalLayout {
+        spacing: 16px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 16px;
+            Card {
+                width: 360px;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    SectionTitle { text: "ROUTING MODE"; }
+                    Segmented {
+                        options: ["Include", "Exclude"];
+                        selected: root.include-mode ? 0 : 1;
+                        changed(i) => { root.set-include-mode(i == 0); }
+                    }
+                    Text {
+                        text: root.include-mode
+                            ? "Only matching traffic is proxied. Everything else goes Direct."
+                            : "Matching apps go Direct. Everything else goes to the default target.";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Card {
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    SectionTitle { text: "ADD RULE"; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Segmented {
+                            width: 260px;
+                            options: Labels.rule-kinds;
+                            selected: root.kind;
+                            changed(i) => { root.kind = i; }
+                        }
+                        Field {
+                            horizontal-stretch: 1;
+                            text <=> root.pattern;
+                            mono: true;
+                            enabled: root.kind != 3;
+                            placeholder: root.hints[root.kind];
+                            label: "Rule pattern";
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: "Target"; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                        Field {
+                            horizontal-stretch: 1;
+                            text <=> root.target;
+                            mono: true;
+                            placeholder: "Direct, pool name, or local port";
+                            label: "Rule target";
+                        }
+                        Button {
+                            text: "Add rule";
+                            icon: Icons.plus;
+                            primary: true;
+                            enabled: (root.kind == 3 || root.pattern != "") && root.target != "";
+                            clicked => {
+                                root.add-rule(root.kind, root.pattern, root.target);
+                                root.pattern = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            SectionTitle { text: "RULES · FIRST MATCH WINS"; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "Rules apply only to captured connections; local proxy ports ignore them."; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
+        }
+
+        if root.rules.length == 0: Callout {
+            tone: Theme.info;
+            title: "No rules yet";
+            text: root.include-mode ? "In include mode nothing is proxied until you add a rule." : "In exclude mode everything goes to the default target.";
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 8px;
+                padding-right: 6px;
+                alignment: start;
+                for r[i] in root.rules: RuleItem {
+                    rule: r;
+                    index: i;
+                    first: i == 0;
+                    last: i == root.rules.length - 1;
+                    move(d) => { root.move-rule(i, d); }
+                    remove => { root.remove-rule(i); }
+                }
+            }
+        }
+    }
+}

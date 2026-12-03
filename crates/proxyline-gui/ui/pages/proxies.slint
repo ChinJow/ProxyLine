@@ -1,0 +1,410 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Card, SectionTitle, Dot, Pill, Button, Field, TextArea, Icon } from "../widgets.slint";
+import { UpstreamRow, Stats } from "../data.slint";
+
+component ProxyRow inherits Rectangle {
+    in property <UpstreamRow> item;
+    in property <bool> odd;
+    callback remove();
+    height: 38px;
+    background: ta.has-hover ? Theme.surface-2 : odd ? Theme.surface.mix(Theme.bg, 0.5) : transparent;
+    animate background { duration: 120ms; easing: ease-out; }
+
+    property <color> health-tone: root.item.health == 1 ? Theme.good : root.item.health == 2 ? Theme.bad : Theme.text-dim;
+    property <color> latency-tone: root.item.health != 1 ? Theme.text-dim : root.item.latency-ms < 200 ? Theme.good : root.item.latency-ms < 600 ? Theme.warn : Theme.bad;
+
+    ta := TouchArea { }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; width: 14px; Dot { tone: root.health-tone; size: 8px; } }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.address;
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 84px;
+            Pill { text: root.item.protocol; tone: root.item.protocol == "SOCKS5" ? Theme.accent : root.item.protocol == "SOCKS4" ? Theme.series-2 : Theme.info; width: 64px; }
+        }
+        Text {
+            width: 84px;
+            text: root.item.health == 1 ? root.item.latency-ms + " ms" : root.item.health == 2 ? "dead" : "…";
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: root.latency-tone;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        Text {
+            width: 84px;
+            text: root.item.local-port > 0 ? ":" + root.item.local-port : "—";
+            font-family: Theme.font-mono;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        Text {
+            width: 110px;
+            text: root.item.pool == "" ? "—" : root.item.pool;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 28px;
+            Button {
+                icon: Icons.trash;
+                danger: true;
+                compact: true;
+                width: 28px;
+                opacity: ta.has-hover || self.has-hover ? 1 : 0;
+                animate opacity { duration: 140ms; easing: ease-out; }
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// Button that opens a menu. `selected` >= 0 marks the current option (a filter); -1 is an action menu.
+component Dropdown {
+    in property <string> text;
+    in property <string> icon: Icons.down;
+    in property <[string]> options;
+    in property <int> selected: -1;
+    in property <bool> enabled: true;
+    in property <length> menu-width: 180px;
+    callback picked(int);
+    height: 34px;
+    min-width: btn.min-width;
+    preferred-width: btn.min-width;
+    horizontal-stretch: 0;
+
+    btn := Button {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        icon: root.icon;
+        enabled: root.enabled;
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.menu-width;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000066;
+            VerticalLayout {
+                padding: 5px;
+                for opt[i] in root.options: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    accessible-role: list-item;
+                    accessible-label: opt;
+                    accessible-item-selected: i == root.selected;
+                    accessible-action-default => { root.picked(i); menu.close(); }
+                    background: ita.has-hover ? Theme.surface-3 : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: opt;
+                            color: i == root.selected ? Theme.accent : Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        if i == root.selected: VerticalLayout {
+                            alignment: center;
+                            Icon { commands: Icons.check; tint: Theme.accent; width: 14px; height: 14px; }
+                        }
+                    }
+                    ita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.picked(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component HeaderCell inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    color: Theme.text-dim;
+    vertical-alignment: center;
+}
+
+export component ProxiesPage {
+    in property <[UpstreamRow]> rows;
+    in property <Stats> stats;
+    in property <string> import-result;
+    callback import-text(string);
+    callback import-file(string);
+    callback add-upstream(string);
+    callback remove-upstream(int);
+    // filter (applied in Rust; `rows` is already filtered) and bulk actions on the shown rows
+    in-out property <string> query;
+    in-out property <int> proto;
+    in-out property <int> health;
+    callback filter-changed();
+    callback remove-shown();
+    callback set-shown-protocol(int);
+    callback copy-shown-local() -> int;
+
+    property <bool> import-open: true;
+    property <bool> filtered: root.query != "" || root.proto != 0 || root.health != 0;
+    property <int> total: root.stats.alive + root.stats.dead + root.stats.unknown;
+    property <bool> confirm-open;
+    property <string> copy-note;
+    property <[string]> proto-names: ["Auto-detect", "HTTP", "HTTPS", "SOCKS4", "SOCKS4A", "SOCKS5", "SOCKS5H"];
+    property <[string]> health-names: ["Any status", "Alive", "Dead", "Checking"];
+    changed query => { root.filter-changed(); }
+    changed proto => { root.filter-changed(); }
+    changed health => { root.filter-changed(); }
+    property <string> paste;
+    property <string> path;
+    property <string> single;
+
+    VerticalLayout {
+        spacing: 14px;
+
+        // toolbar
+        HorizontalLayout {
+            spacing: 10px;
+            Pill { text: root.filtered ? root.rows.length + " of " + root.total + " shown" : root.total + " upstreams"; tone: root.filtered ? Theme.accent : Theme.text-muted; }
+            Pill { text: root.stats.alive + " alive"; tone: Theme.good; }
+            Pill { text: root.stats.dead + " dead"; tone: Theme.bad; }
+            Rectangle { horizontal-stretch: 1; }
+            Field {
+                width: 280px;
+                text <=> root.single;
+                mono: true;
+                placeholder: "host:port[:user:pass]";
+                label: "Add a single upstream";
+                accepted => { if self.text != "" { root.add-upstream(self.text); root.single = ""; } }
+            }
+            Button {
+                text: "Add";
+                icon: Icons.plus;
+                enabled: root.single != "";
+                clicked => { root.add-upstream(root.single); root.single = ""; }
+            }
+            Button {
+                text: root.import-open ? "Hide import" : "Import";
+                icon: Icons.import;
+                clicked => { root.import-open = !root.import-open; }
+            }
+        }
+
+        // filter + bulk actions (they act on the shown rows)
+        HorizontalLayout {
+            spacing: 10px;
+            Field {
+                min-width: 150px;
+                horizontal-stretch: 1;
+                text <=> root.query;
+                placeholder: "Filter: address, :port or pool";
+                label: "Filter upstreams";
+            }
+            Dropdown {
+                text: root.proto == 0 ? "Protocol" : root.proto-names[root.proto - 1];
+                options: ["All protocols", "Auto-detect", "HTTP", "HTTPS", "SOCKS4", "SOCKS4A", "SOCKS5", "SOCKS5H"];
+                selected: root.proto;
+                picked(i) => { root.proto = i; }
+            }
+            Dropdown {
+                text: root.health == 0 ? "Status" : root.health-names[root.health];
+                options: root.health-names;
+                selected: root.health;
+                menu-width: 150px;
+                picked(i) => { root.health = i; }
+            }
+            if root.filtered: Button {
+                text: "Clear";
+                clicked => { root.query = ""; root.proto = 0; root.health = 0; }
+            }
+            Dropdown {
+                text: root.filtered ? "Set protocol (" + root.rows.length + ")" : "Set protocol";
+                icon: Icons.settings;
+                options: root.proto-names;
+                enabled: root.rows.length > 0;
+                picked(i) => { root.set-shown-protocol(i); }
+            }
+            Button {
+                text: root.copy-note != "" ? root.copy-note : "Copy local";
+                icon: Icons.copy;
+                enabled: root.rows.length > 0;
+                clicked => {
+                    root.copy-note = root.copy-shown-local() > 0 ? "Copied" : "Nothing listening";
+                }
+            }
+            Button {
+                text: root.filtered ? "Delete " + root.rows.length : "Delete all";
+                icon: Icons.trash;
+                danger: true;
+                enabled: root.rows.length > 0;
+                clicked => { root.confirm-open = true; }
+            }
+        }
+        Timer {
+            interval: 1800ms;
+            running: root.copy-note != "";
+            triggered => { root.copy-note = ""; }
+        }
+
+        // collapsible import panel
+        Rectangle {
+            height: root.import-open ? 176px : 0;
+            opacity: root.import-open ? 1 : 0;
+            clip: true;
+            animate height { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate opacity { duration: 200ms; easing: ease-out; }
+            Card {
+                height: 176px;
+                y: 0;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 14px;
+                    TextArea {
+                        horizontal-stretch: 1;
+                        text <=> root.paste;
+                        placeholder: "Paste proxies, one per line:\nhost:port   host:port:user:pass   user:pass@host:port   socks5://user:pass@host:port";
+                    }
+                    VerticalLayout {
+                        width: 320px;
+                        spacing: 10px;
+                        SectionTitle { text: "LOAD FROM .TXT"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field {
+                                text <=> root.path;
+                                mono: true;
+                                placeholder: "C:\\path\\to\\proxies.txt";
+                                label: "Proxy list file path";
+                                accepted => { if self.text != "" { root.import-file(self.text); } }
+                            }
+                            Button {
+                                text: "Load";
+                                icon: Icons.file;
+                                enabled: root.path != "";
+                                clicked => { root.import-file(root.path); }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        Text {
+                            text: root.import-result;
+                            color: Theme.text-muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        Button {
+                            text: "Import pasted";
+                            primary: true;
+                            icon: Icons.import;
+                            enabled: root.paste != "";
+                            clicked => { root.import-text(root.paste); root.paste = ""; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // table
+        Card {
+            vertical-stretch: 1;
+            clip: true;
+            VerticalLayout {
+                HorizontalLayout {
+                    height: 38px;
+                    padding-left: 18px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    Rectangle { width: 14px; }
+                    HeaderCell { text: "UPSTREAM"; horizontal-stretch: 1; }
+                    HeaderCell { text: "PROTOCOL"; width: 84px; }
+                    HeaderCell { text: "LATENCY"; width: 84px; horizontal-alignment: right; }
+                    HeaderCell { text: "LOCAL PORT"; width: 84px; horizontal-alignment: right; }
+                    HeaderCell { text: "POOL"; width: 110px; }
+                    Rectangle { width: 28px; }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                ListView {
+                    vertical-stretch: 1;
+                    for row[i] in root.rows: ProxyRow {
+                        item: row;
+                        odd: Math.mod(i, 2) == 1;
+                        remove => { root.remove-upstream(row.id); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.confirm-open: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000080;
+        TouchArea { clicked => { root.confirm-open = false; } }
+        Card {
+            width: 420px;
+            height: 168px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #00000080;
+            TouchArea { }
+            VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Icon { commands: Icons.alert; tint: Theme.bad; width: 18px; height: 18px; } }
+                    Text {
+                        text: (root.filtered ? "Delete " : "Delete all ") + root.rows.length + (root.filtered ? " filtered" : "") + (root.rows.length == 1 ? " upstream?" : " upstreams?");
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: "Their local ports close and they leave every pool. This cannot be undone.";
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Button { text: "Cancel"; clicked => { root.confirm-open = false; } }
+                    Button {
+                        text: "Delete";
+                        icon: Icons.trash;
+                        danger: true;
+                        clicked => { root.confirm-open = false; root.remove-shown(); }
+                    }
+                }
+            }
+        }
+    }
+}

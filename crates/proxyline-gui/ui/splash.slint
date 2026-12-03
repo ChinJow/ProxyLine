@@ -1,0 +1,129 @@
+import { Theme } from "theme.slint";
+
+// Three "proxy lines" with packets travelling along them.
+export component LogoMark {
+    in property <float> phase; // 0..1, loops
+    in property <length> size: 72px;
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: root.size * 0.26;
+        background: @linear-gradient(145deg, Theme.surface-3 0%, Theme.surface 100%);
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.35);
+        drop-shadow-blur: root.size * 0.5;
+        drop-shadow-color: Theme.accent.with-alpha(0.22);
+    }
+    for i in 3: Rectangle {
+        property <length> lx: root.size * 0.24;
+        property <length> lw: root.size * 0.52;
+        property <float> f: Math.mod(root.phase + i * 0.37, 1.0);
+        x: 0;
+        y: root.size * (0.32 + i * 0.18) - 1px;
+        width: root.size;
+        height: 2px;
+        Rectangle {
+            x: parent.lx;
+            width: parent.lw;
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.accent.with-alpha(i == 1 ? 0.55 : 0.3);
+        }
+        Rectangle {
+            x: parent.lx + parent.lw * parent.f - self.width / 2;
+            y: -2px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.accent;
+            opacity: Math.sin(parent.f * 180deg);
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.accent;
+        }
+    }
+}
+
+export component Splash inherits Rectangle {
+    in property <float> progress;
+    in property <string> status;
+    background: Theme.bg;
+
+    property <duration> t0;
+    property <float> enter: Math.min(1, (animation-tick() - root.t0) / 700ms);
+    property <float> ease: 1 - Math.pow(1 - root.enter, 3);
+    property <float> phase: Math.mod((animation-tick() / 1ms) / 1600, 1.0);
+    init => { root.t0 = animation-tick(); }
+
+    // ambient glow
+    Rectangle {
+        width: 640px;
+        height: 640px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 50px;
+        background: @radial-gradient(circle, Theme.accent.with-alpha(0.10) 0%, Theme.accent.with-alpha(0.03) 40%, transparent 70%);
+        opacity: root.ease;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 0;
+        opacity: root.ease;
+        HorizontalLayout {
+            alignment: center;
+            LogoMark { phase: root.phase; }
+        }
+        Rectangle { height: 26px; }
+        Text {
+            text: "ProxyLine";
+            font-family: Theme.font-display;
+            font-size: 30px;
+            font-weight: 650;
+            letter-spacing: 0.3px;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 6px; }
+        Text {
+            text: root.status;
+            font-size: 13px;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 26px; }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 240px;
+                height: 3px;
+                border-radius: 2px;
+                background: Theme.surface-3;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * Math.clamp(root.progress, 0, 1);
+                    border-radius: 2px;
+                    background: @linear-gradient(90deg, Theme.accent-press 0%, Theme.accent 100%);
+                    animate width { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                }
+                // shimmer sweeping across the track
+                Rectangle {
+                    width: 70px;
+                    x: -self.width + (parent.width + self.width) * root.phase;
+                    background: @linear-gradient(90deg, transparent 0%, #ffffff30 50%, transparent 100%);
+                }
+            }
+        }
+    }
+
+    Text {
+        y: parent.height - 40px;
+        width: parent.width;
+        text: "v0.1.0";
+        font-family: Theme.font-mono;
+        font-size: 11px;
+        color: Theme.text-dim;
+        horizontal-alignment: center;
+        opacity: root.ease;
+    }
+}

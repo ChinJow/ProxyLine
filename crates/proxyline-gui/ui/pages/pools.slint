@@ -1,0 +1,157 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { Card, SectionTitle, Pill, Button, Field, Segmented } from "../widgets.slint";
+import { PoolRow, Stats, Labels } from "../data.slint";
+
+component PoolCard inherits Card {
+    in property <PoolRow> pool;
+    callback strategy-changed(int);
+    callback rotate();
+    callback remove();
+
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    animate border-color { duration: 180ms; easing: ease-out; }
+    ta := TouchArea { }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: root.pool.name; font-family: Theme.font-display; font-size: 16px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Pill { text: "127.0.0.1:" + root.pool.port; mono: true; tone: Theme.accent; } }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: "Rotate";
+                icon: Icons.rotate;
+                primary: true;
+                clicked => { root.rotate(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button { icon: Icons.trash; compact: true; danger: true; width: 28px; clicked => { root.remove(); } }
+            }
+        }
+        Segmented {
+            options: Labels.strategies;
+            selected: root.pool.strategy;
+            changed(i) => { root.strategy-changed(i); }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    SectionTitle { text: "HEALTHY MEMBERS"; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: root.pool.alive + " / " + root.pool.members; color: Theme.text; font-family: Theme.font-mono; font-size: 12px; }
+                }
+                Rectangle {
+                    height: 5px;
+                    border-radius: 3px;
+                    background: Theme.surface-3;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * (root.pool.members > 0 ? root.pool.alive / root.pool.members : 0);
+                        border-radius: 3px;
+                        background: Theme.good;
+                        animate width { duration: 400ms; easing: ease-out; }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                width: 230px;
+                SectionTitle { text: "CURRENT MEMBER"; }
+                current := Text {
+                    text: root.pool.current;
+                    color: Theme.text;
+                    font-family: Theme.font-mono;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component PoolsPage {
+    in property <[PoolRow]> pools;
+    in property <Stats> stats;
+    callback create-pool(string, int, int);
+    callback set-pool-strategy(string, int);
+    callback rotate-pool(string);
+    callback remove-pool(string);
+
+    property <string> new-name;
+    property <string> new-port;
+    property <int> new-strategy: 0;
+
+    HorizontalLayout {
+        spacing: 16px;
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                spacing: 14px;
+                padding-right: 6px;
+                alignment: start;
+                for p in root.pools: PoolCard {
+                    pool: p;
+                    strategy-changed(i) => { root.set-pool-strategy(p.name, i); }
+                    rotate => { root.rotate-pool(p.name); }
+                    remove => { root.remove-pool(p.name); }
+                }
+            }
+        }
+        VerticalLayout {
+            width: 320px;
+            spacing: 16px;
+            alignment: start;
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    Text { text: "New rotating port"; font-family: Theme.font-display; font-size: 15px; font-weight: 600; color: Theme.text; }
+                    Text { text: "One local port that spreads connections over a pool of upstreams."; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                    SectionTitle { text: "NAME"; }
+                    Field { text <=> root.new-name; placeholder: "e.g. scraping-us"; label: "Pool name"; }
+                    SectionTitle { text: "LOCAL PORT"; }
+                    Field {
+                        text <=> root.new-port;
+                        mono: true;
+                        placeholder: "auto";
+                        label: "Local port";
+                        invalid: root.new-port != "" && !root.new-port.is-float();
+                    }
+                    SectionTitle { text: "STRATEGY"; }
+                    Segmented {
+                        options: ["RR", "Rand", "Timed", "Sticky", "Manual"];
+                        selected: root.new-strategy;
+                        changed(i) => { root.new-strategy = i; }
+                    }
+                    Button {
+                        text: "Create pool";
+                        icon: Icons.plus;
+                        primary: true;
+                        enabled: root.new-name != "" && (root.new-port == "" || root.new-port.is-float());
+                        clicked => {
+                            root.create-pool(root.new-name, root.new-port == "" ? 0 : root.new-port.to-float(), root.new-strategy);
+                            root.new-name = "";
+                            root.new-port = "";
+                        }
+                    }
+                }
+            }
+            Card {
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 6px;
+                    SectionTitle { text: "1:1 PORTS"; }
+                    Text { text: (root.stats.total-ports - root.pools.length) + " dedicated"; font-family: Theme.font-display; font-size: 22px; font-weight: 600; color: Theme.text; }
+                    Text { text: "Every upstream also gets its own local port. Strategy only applies to rotating ports."; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                }
+            }
+        }
+    }
+}

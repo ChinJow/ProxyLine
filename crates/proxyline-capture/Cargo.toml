@@ -1,0 +1,28 @@
+[package]
+name = "proxyline-capture"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = ["windivert"]
+windivert = ["dep:windivert-sys", "dep:windows048"]
+
+[dependencies]
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windivert-sys = { workspace = true, optional = true }
+# windivert-sys 0.10 takes/returns windows 0.48 HANDLEs; already in the graph via windivert-sys.
+windows048 = { package = "windows", version = "0.48", features = ["Win32_Foundation"], optional = true }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_UI_Shell", "Win32_NetworkManagement_IpHelper", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+socket2.workspace = true
+tun-rs = { version = "2.8", default-features = false, features = ["async_tokio"] }
+ipstack = "1.0"

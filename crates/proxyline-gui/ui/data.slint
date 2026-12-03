@@ -1,0 +1,64 @@
+// Row shapes; filled from the core Snapshot in src/models.rs.
+export enum EngineState { local, remote, stopped, disconnected }
+
+export struct UpstreamRow {
+    id: int,
+    address: string,
+    protocol: string,
+    local-port: int,
+    // 0 = unknown/checking, 1 = alive, 2 = dead
+    health: int,
+    latency-ms: int,
+    pool: string,
+}
+
+export struct PoolRow {
+    name: string,
+    port: int,
+    strategy: int,
+    members: int,
+    alive: int,
+    current: string,
+}
+
+export struct RuleRow {
+    kind: int,
+    pattern: string,
+    target: string,
+}
+
+export struct LogRow {
+    time: string,
+    // 0 debug, 1 info, 2 warn, 3 error
+    level: int,
+    text: string,
+}
+
+export struct Stats {
+    active-ports: int,
+    total-ports: int,
+    alive: int,
+    dead: int,
+    unknown: int,
+    // open now / since start / failed
+    connections: int,
+    total-conns: int,
+    failed: int,
+    down-rate: string,
+    up-rate: string,
+    // peaks over the 2 min ring
+    down-peak: string,
+    up-peak: string,
+    data-total: string,
+    data-down: string,
+    data-up: string,
+    uptime: string,
+    avg-latency: string,
+    best-latency: string,
+}
+
+export global Labels {
+    out property <[string]> strategies: ["Round robin", "Random", "Timed", "Sticky", "Manual"];
+    out property <[string]> rule-kinds: ["App", "Domain", "CIDR", "Any"];
+    out property <[string]> levels: ["DEBUG", "INFO", "WARN", "ERROR"];
+}

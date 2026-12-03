@@ -1,0 +1,384 @@
+import { Theme, Icons } from "theme.slint";
+
+export component Icon inherits Path {
+    in property <brush> tint: Theme.text-muted;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: tint;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    fill: transparent;
+    animate stroke { duration: 150ms; easing: ease-out; }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component SectionTitle inherits Text {
+    color: Theme.text-muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.9px;
+}
+
+export component Dot inherits Rectangle {
+    in property <color> tone: Theme.good;
+    in property <length> size: 8px;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: tone;
+    drop-shadow-blur: size;
+    drop-shadow-color: tone.with-alpha(0.55);
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.text-muted;
+    in property <bool> mono;
+    height: 22px;
+    border-radius: 6px;
+    background: tone.with-alpha(0.12);
+    border-width: 1px;
+    border-color: tone.with-alpha(0.22);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            color: root.tone;
+            font-size: 11px;
+            font-weight: 600;
+            font-family: root.mono ? Theme.font-mono : Theme.font-ui;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component Button {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <bool> compact;
+    callback clicked;
+    out property <bool> has-hover: ta.has-hover;
+
+    property <color> fg: !root.enabled ? Theme.text-dim : root.primary ? Theme.on-accent : root.danger ? Theme.bad : Theme.text;
+    height: root.compact ? 28px : 34px;
+    min-width: max(self.height, lay.preferred-width);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    face := Rectangle {
+        y: ta.pressed ? 1px : 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 8px;
+        background: !root.enabled ? Theme.surface-2
+            : root.primary ? (ta.pressed ? Theme.accent-press : ta.has-hover ? Theme.accent-hover : Theme.accent)
+            : root.danger && ta.has-hover ? Theme.bad.with-alpha(0.12)
+            : ta.pressed ? Theme.surface-2 : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+        border-width: root.primary ? 0 : 1px;
+        border-color: ta.has-hover && root.enabled ? (root.danger ? Theme.bad.with-alpha(0.4) : Theme.border-strong) : Theme.border;
+        drop-shadow-blur: root.primary && ta.has-hover ? 18px : 0;
+        drop-shadow-color: Theme.accent-glow;
+        animate background, border-color, drop-shadow-blur { duration: 160ms; easing: ease-out; }
+        animate y { duration: 80ms; easing: ease-out; }
+
+        lay := HorizontalLayout {
+            padding-left: root.text == "" ? 0 : (root.compact ? 10px : 14px);
+            padding-right: self.padding-left;
+            spacing: 7px;
+            alignment: center;
+            if root.icon != "": VerticalLayout {
+                alignment: center;
+                Icon {
+                    commands: root.icon;
+                    tint: root.fg;
+                    width: root.compact ? 15px : 16px;
+                    height: self.width;
+                }
+            }
+            if root.text != "": Text {
+                text: root.text;
+                color: root.fg;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Field {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    in property <bool> invalid;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback accepted(string);
+    callback edited(string);
+
+    height: 34px;
+    min-width: 80px;
+    accessible-role: text-input;
+    accessible-label: root.label != "" ? root.label : root.placeholder;
+    accessible-value: root.text;
+    accessible-action-set-value(v) => { if root.enabled { root.text = v; } }
+    opacity: root.enabled ? 1 : 0.45;
+    animate opacity { duration: 160ms; easing: ease-out; }
+
+    ring := Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: input.has-focus ? (root.invalid ? Theme.bad.with-alpha(0.18) : Theme.accent-soft) : transparent;
+        animate border-color { duration: 160ms; easing: ease-out; }
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        background: input.has-focus ? Theme.bg : Theme.surface-2;
+        border-width: 1px;
+        border-color: root.invalid ? Theme.bad.with-alpha(0.75) : input.has-focus ? Theme.accent.with-alpha(0.8) : Theme.border-strong.with-alpha(0.7);
+        animate background, border-color { duration: 160ms; easing: ease-out; }
+    }
+
+    if root.text == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.text-dim;
+        font-size: 13px;
+        font-family: root.mono ? Theme.font-mono : Theme.font-ui;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        single-line: true;
+        color: Theme.text;
+        font-size: 13px;
+        font-family: root.mono ? Theme.font-mono : Theme.font-ui;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent.with-alpha(0.35);
+        selection-foreground-color: Theme.text;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+// Multiline paste box: own TextInput inside a Flickable so it matches the theme.
+export component TextArea {
+    in-out property <string> text;
+    in property <string> placeholder;
+    accessible-role: text-input;
+    accessible-label: root.placeholder;
+    accessible-value: root.text;
+
+    Rectangle {
+        border-radius: 10px;
+        background: input.has-focus ? Theme.bg : Theme.surface-2;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent.with-alpha(0.8) : Theme.border-strong.with-alpha(0.7);
+        animate background, border-color { duration: 160ms; easing: ease-out; }
+    }
+
+    if root.text == "": Text {
+        x: 14px;
+        y: 12px;
+        width: parent.width - 28px;
+        text: root.placeholder;
+        color: Theme.text-dim;
+        font-size: 12px;
+        font-family: Theme.font-mono;
+        wrap: word-wrap;
+    }
+
+    fl := Flickable {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        height: parent.height - 20px;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: parent.width;
+            height: max(fl.height, self.preferred-height);
+            text <=> root.text;
+            single-line: false;
+            wrap: word-wrap;
+            color: Theme.text;
+            font-size: 12px;
+            font-family: Theme.font-mono;
+            selection-background-color: Theme.accent.with-alpha(0.35);
+            selection-foreground-color: Theme.text;
+        }
+    }
+}
+
+export component Toggle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 42px;
+    height: 24px;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.toggled(!root.checked); } }
+
+    track := Rectangle {
+        border-radius: self.height / 2;
+        background: root.checked ? Theme.accent : (ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+        border-width: 1px;
+        border-color: root.checked ? Theme.accent : Theme.border-strong;
+        drop-shadow-blur: root.checked ? 12px : 0;
+        drop-shadow-color: Theme.accent-glow;
+        animate background, border-color, drop-shadow-blur { duration: 200ms; easing: ease-out; }
+        knob := Rectangle {
+            width: ta.pressed ? 21px : 18px;
+            height: 18px;
+            y: 3px;
+            x: root.checked ? parent.width - self.width - 3px : 3px;
+            border-radius: 9px;
+            background: root.checked ? Theme.on-accent : Theme.text-muted;
+            animate x, width { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate background { duration: 200ms; easing: ease-out; }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// Controlled segmented control: the parent owns `selected` and updates it in `changed`.
+export component Segmented {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <bool> enabled: true;
+    callback changed(int);
+    height: 32px;
+    min-width: root.options.length * 44px;
+    accessible-role: tab-list;
+
+    Rectangle {
+        border-radius: 9px;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border-strong.with-alpha(0.7);
+    }
+    property <length> seg-w: (root.width - 6px) / max(1, root.options.length);
+    Rectangle {
+        x: 3px + root.selected * root.seg-w;
+        y: 3px;
+        width: root.seg-w;
+        height: root.height - 6px;
+        border-radius: 7px;
+        background: Theme.accent-soft;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.35);
+        animate x { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    for opt[i] in root.options: Rectangle {
+        x: 3px + i * root.seg-w;
+        width: root.seg-w;
+        accessible-role: tab;
+        accessible-label: opt;
+        accessible-item-selected: i == root.selected;
+        Text {
+            text: opt;
+            font-size: 12px;
+            font-weight: 600;
+            color: i == root.selected ? Theme.accent : seg-ta.has-hover ? Theme.text : Theme.text-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color { duration: 160ms; easing: ease-out; }
+        }
+        seg-ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { if i != root.selected { root.changed(i); } }
+        }
+    }
+}
+
+export component Callout inherits Rectangle {
+    in property <color> tone: Theme.warn;
+    in property <string> title;
+    in property <string> text;
+    border-radius: 10px;
+    background: tone.with-alpha(0.08);
+    border-width: 1px;
+    border-color: tone.with-alpha(0.28);
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: start;
+            Icon { commands: Icons.alert; tint: root.tone; }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            if root.title != "": Text {
+                text: root.title;
+                color: root.tone;
+                font-weight: 600;
+                font-size: 13px;
+            }
+            Text {
+                text: root.text;
+                color: Theme.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// Shared fade + slide for page switching.
+export component Page inherits Rectangle {
+    in property <bool> active;
+    visible: inner.opacity > 0.01;
+    inner := Rectangle {
+        y: root.active ? 0 : 14px;
+        width: parent.width;
+        height: parent.height;
+        opacity: root.active ? 1 : 0;
+        animate opacity { duration: 220ms; easing: ease-out; }
+        animate y { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        VerticalLayout { @children }
+    }
+}

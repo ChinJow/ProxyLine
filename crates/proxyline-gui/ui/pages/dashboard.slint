@@ -1,0 +1,401 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Card, SectionTitle, Dot } from "../widgets.slint";
+import { Stats, PoolRow, LogRow } from "../data.slint";
+
+// Bars scaled 0..1 (prepared in Rust), older bars fade out.
+component Bars inherits Rectangle {
+    in property <[float]> values;
+    in property <color> tone;
+    for v[i] in root.values: Rectangle {
+        x: i * root.width / root.values.length;
+        width: max(1px, root.width / root.values.length - 2px);
+        height: max(2px, root.height * v);
+        y: root.height - self.height;
+        border-radius: 1px;
+        background: root.tone.with-alpha(0.25 + 0.75 * i / root.values.length);
+        animate height { duration: 350ms; easing: ease-out; }
+    }
+}
+
+component StatCard inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    in property <color> tone: Theme.accent;
+    in property <[float]> bars;
+
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+    animate border-color, background { duration: 180ms; easing: ease-out; }
+    min-height: 150px;
+
+    ta := TouchArea { }
+    // soft tone wash in the corner
+    Rectangle {
+        x: parent.width - 130px;
+        y: -40px;
+        width: 170px;
+        height: 170px;
+        background: @radial-gradient(circle, root.tone.with-alpha(ta.has-hover ? 0.16 : 0.09) 0%, transparent 70%);
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 5px;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout { alignment: center; Dot { tone: root.tone; size: 7px; } }
+            SectionTitle { text: root.label; }
+        }
+        Text {
+            text: root.value;
+            font-family: Theme.font-display;
+            font-size: 25px;
+            font-weight: 650;
+            color: Theme.text;
+            overflow: elide;
+        }
+        Text {
+            text: root.sub;
+            font-size: 12px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+        Rectangle { vertical-stretch: 1; }
+        Bars { height: 30px; values: root.bars; tone: root.tone; }
+    }
+}
+
+component Legend inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tone;
+    in property <string> value;
+    spacing: 7px;
+    horizontal-stretch: 0;
+    VerticalLayout { alignment: center; Rectangle { width: 14px; height: 3px; border-radius: 2px; background: root.tone; } }
+    Text { text: root.text; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+    Text { text: root.value; color: Theme.text; font-size: 12px; font-family: Theme.font-mono; vertical-alignment: center; }
+}
+
+component Meter inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <float> fill;
+    in property <color> tone;
+    spacing: 6px;
+    HorizontalLayout {
+        Text { text: root.label; color: Theme.text-muted; font-size: 12px; horizontal-stretch: 1; }
+        Text { text: root.value; color: Theme.text; font-size: 12px; font-family: Theme.font-mono; }
+    }
+    Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.surface-3;
+        Rectangle {
+            x: 0;
+            width: parent.width * Math.clamp(root.fill, 0, 1);
+            border-radius: 3px;
+            background: @linear-gradient(90deg, root.tone.with-alpha(0.55) 0%, root.tone 100%);
+            animate width { duration: 500ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        }
+    }
+}
+
+component Key inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> value;
+    in property <color> tone;
+    spacing: 8px;
+    height: 20px;
+    VerticalLayout { alignment: center; Dot { tone: root.tone; size: 8px; } }
+    Text { text: root.text; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+    Text { text: root.value; color: Theme.text; font-size: 13px; font-family: Theme.font-mono; vertical-alignment: center; }
+}
+
+component Ring inherits Path {
+    in property <string> d;
+    in property <color> tone;
+    width: 100%;
+    height: 100%;
+    viewbox-width: 100;
+    viewbox-height: 100;
+    commands: root.d;
+    fill: transparent;
+    stroke: root.tone;
+    stroke-width: 11px;
+}
+
+export component DashboardPage inherits Rectangle {
+    in property <Stats> stats;
+    in property <string> down-line;
+    in property <string> down-area;
+    in property <string> up-line;
+    in property <string> up-area;
+    in property <string> graph-max;
+    in property <string> graph-mid;
+    in property <[float]> spark-down;
+    in property <[float]> spark-up;
+    in property <[float]> spark-conns;
+    in property <string> donut-alive;
+    in property <string> donut-dead;
+    in property <string> donut-unknown;
+    in property <[PoolRow]> pools;
+    in property <[LogRow]> recent; // newest few, prepared in Rust
+    out property <length> plot-width: graph.width;
+    out property <length> plot-height: graph.height;
+
+    property <int> ups: root.stats.alive + root.stats.dead + root.stats.unknown;
+    // Fixed thirds: content (pool names, numbers) must not shift the columns.
+    property <length> third: (root.width - 14px - 32px) / 3;
+    property <length> fifth: (root.width - 14px - 64px) / 5;
+
+    ScrollView {
+        VerticalLayout {
+            spacing: 16px;
+            padding-right: 14px;
+            padding-bottom: 4px;
+
+            HorizontalLayout {
+                spacing: 16px;
+                StatCard {
+                    width: root.fifth;
+                    label: "DOWNLOAD";
+                    value: root.stats.down-rate;
+                    sub: "peak " + root.stats.down-peak + " · 2 min";
+                    tone: Theme.accent;
+                    bars: root.spark-down;
+                }
+                StatCard {
+                    width: root.fifth;
+                    label: "UPLOAD";
+                    value: root.stats.up-rate;
+                    sub: "peak " + root.stats.up-peak + " · 2 min";
+                    tone: Theme.series-2;
+                    bars: root.spark-up;
+                }
+                StatCard {
+                    width: root.fifth;
+                    label: "DATA USED";
+                    value: root.stats.data-total;
+                    sub: "↓ " + root.stats.data-down + "  ·  ↑ " + root.stats.data-up;
+                    tone: Theme.info;
+                }
+                StatCard {
+                    width: root.fifth;
+                    label: "UPTIME";
+                    value: root.stats.uptime;
+                    sub: "since the engine started";
+                    tone: Theme.good;
+                }
+                StatCard {
+                    width: root.fifth;
+                    label: "CONNECTIONS";
+                    value: root.stats.connections + " open";
+                    sub: root.stats.total-conns + " total · " + root.stats.failed + " failed";
+                    tone: Theme.warn;
+                    bars: root.spark-conns;
+                }
+            }
+
+            Card {
+                height: max(260px, root.height - 420px);
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 18px;
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Live traffic"; font-family: Theme.font-display; font-size: 15px; font-weight: 600; color: Theme.text; }
+                            Text { text: "Last 2 minutes · 1 s samples"; font-size: 12px; color: Theme.text-dim; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Legend { text: "Download"; tone: Theme.accent; value: root.stats.down-rate; }
+                        Legend { text: "Upload"; tone: Theme.series-2; value: root.stats.up-rate; }
+                    }
+                    graph := Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+                        for g in 4: Rectangle {
+                            y: parent.height * g / 4;
+                            height: 1px;
+                            background: Theme.border.with-alpha(g == 0 ? 0 : 0.8);
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-strong; }
+                        Path {
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.down-area;
+                            fill: @linear-gradient(180deg, Theme.accent.with-alpha(0.30) 0%, Theme.accent.with-alpha(0) 100%);
+                        }
+                        Path {
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.up-area;
+                            fill: @linear-gradient(180deg, Theme.series-2.with-alpha(0.18) 0%, Theme.series-2.with-alpha(0) 100%);
+                        }
+                        Path {
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.down-line;
+                            stroke: Theme.accent;
+                            stroke-width: 2px;
+                            stroke-line-join: round;
+                        }
+                        Path {
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.up-line;
+                            stroke: Theme.series-2;
+                            stroke-width: 2px;
+                            stroke-line-join: round;
+                        }
+                        for label[i] in [root.graph-max, root.graph-mid, "0"]: Text {
+                            x: 4px;
+                            y: i == 0 ? 4px : i == 1 ? parent.height / 2 + 4px : parent.height - self.height - 4px;
+                            text: label;
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                            color: Theme.text-dim;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                height: 220px;
+                Card {
+                    width: root.third;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        SectionTitle { text: "UPSTREAM HEALTH"; }
+                        HorizontalLayout {
+                            spacing: 18px;
+                            Rectangle {
+                                width: 132px;
+                                height: 132px;
+                                Ring { d: "M50 10 A40 40 0 0 1 50 90 A40 40 0 0 1 50 10"; tone: Theme.surface-3; }
+                                Ring { d: root.donut-unknown; tone: Theme.text-dim; }
+                                Ring { d: root.donut-dead; tone: Theme.bad; }
+                                Ring { d: root.donut-alive; tone: Theme.good; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: root.ups > 0 ? round(root.stats.alive * 100 / root.ups) + "%" : "—";
+                                        horizontal-alignment: center;
+                                        font-family: Theme.font-display;
+                                        font-size: 24px;
+                                        font-weight: 650;
+                                        color: Theme.text;
+                                    }
+                                    Text { text: "alive"; horizontal-alignment: center; font-size: 11px; color: Theme.text-dim; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 4px;
+                                Key { text: "Alive"; value: root.stats.alive; tone: Theme.good; }
+                                Key { text: "Dead"; value: root.stats.dead; tone: Theme.bad; }
+                                Key { text: "Checking"; value: root.stats.unknown; tone: Theme.text-dim; }
+                                Rectangle { height: 6px; }
+                                Key { text: "Avg latency"; value: root.stats.avg-latency; tone: Theme.info; }
+                                Key { text: "Fastest"; value: root.stats.best-latency; tone: Theme.accent; }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    width: root.third;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 14px;
+                        SectionTitle { text: "OVERVIEW"; }
+                        Meter {
+                            label: "Listening ports";
+                            value: root.stats.active-ports + " / " + root.stats.total-ports;
+                            fill: root.stats.total-ports > 0 ? root.stats.active-ports / root.stats.total-ports : 0;
+                            tone: Theme.accent;
+                        }
+                        Meter {
+                            label: "Healthy upstreams";
+                            value: root.stats.alive + " / " + root.ups;
+                            fill: root.ups > 0 ? root.stats.alive / root.ups : 0;
+                            tone: Theme.good;
+                        }
+                        Meter {
+                            label: "Connection success";
+                            value: root.stats.total-conns > 0 ? round((root.stats.total-conns - root.stats.failed) * 100 / root.stats.total-conns) + "%" : "—";
+                            fill: root.stats.total-conns > 0 ? (root.stats.total-conns - root.stats.failed) / root.stats.total-conns : 0;
+                            tone: Theme.info;
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                Card {
+                    width: root.third;
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 10px;
+                        SectionTitle { text: "ROTATING POOLS"; }
+                        if root.pools.length == 0: Text { text: "No pools yet"; color: Theme.text-dim; font-size: 12px; }
+                        for p in root.pools: HorizontalLayout {
+                            spacing: 10px;
+                            height: 26px;
+                            Text { text: p.name; color: Theme.text; font-size: 13px; vertical-alignment: center; width: 90px; overflow: elide; }
+                            Text { text: ":" + p.port; color: Theme.text-muted; font-family: Theme.font-mono; font-size: 12px; vertical-alignment: center; width: 52px; }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Rectangle {
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Theme.surface-3;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * (p.members > 0 ? p.alive / p.members : 0);
+                                        border-radius: 2px;
+                                        background: Theme.good;
+                                        animate width { duration: 400ms; easing: ease-out; }
+                                    }
+                                }
+                            }
+                            Text { text: p.alive + "/" + p.members; color: Theme.text-muted; font-family: Theme.font-mono; font-size: 12px; vertical-alignment: center; width: 46px; horizontal-alignment: right; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+
+            Card {
+                height: 190px;
+                clip: true;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 8px;
+                    SectionTitle { text: "RECENT ACTIVITY"; }
+                    for l in root.recent: HorizontalLayout {
+                        spacing: 10px;
+                        height: 22px;
+                        Text { text: l.time; color: Theme.text-dim; font-family: Theme.font-mono; font-size: 11px; vertical-alignment: center; width: 62px; }
+                        VerticalLayout {
+                            alignment: center;
+                            Dot { size: 6px; tone: l.level == 3 ? Theme.bad : l.level == 2 ? Theme.warn : l.level == 1 ? Theme.info : Theme.text-dim; }
+                        }
+                        Text { text: l.text; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+}

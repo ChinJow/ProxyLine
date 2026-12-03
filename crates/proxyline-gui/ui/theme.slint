@@ -1,0 +1,54 @@
+// Dark-only design tokens. The accent family is derived in Rust (models::accent_tokens)
+// from one hex value and pushed here, so presets and custom colors stay consistent.
+export global Theme {
+    in-out property <color> accent: #F2A65A;
+    in-out property <color> accent-hover: #F4B57A;
+    in-out property <color> accent-press: #D5924F;
+    in-out property <color> accent-soft: #F2A65A24;
+    in-out property <color> accent-glow: #F2A65A59;
+    in-out property <color> on-accent: #1C140C;
+
+    out property <color> bg: #0D0F13;
+    out property <color> sidebar: #111318;
+    out property <color> surface: #15181E;
+    out property <color> surface-2: #1B1F27;
+    out property <color> surface-3: #232833;
+    out property <color> border: #232833;
+    out property <color> border-strong: #333A47;
+    out property <color> text: #E8EAEE;
+    out property <color> text-muted: #959CAB;
+    out property <color> text-dim: #5E6676;
+    out property <color> good: #5CC98F;
+    out property <color> bad: #EC6A6F;
+    out property <color> warn: #E9C46A;
+    out property <color> info: #7AA7F5;
+    out property <color> series-2: #6CC4B8;
+
+    out property <string> font-ui: "Segoe UI Variable Text";
+    out property <string> font-display: "Segoe UI Variable Display";
+    out property <string> font-mono: "Cascadia Mono";
+}
+
+// 24x24 stroke icon paths (lucide-like geometry, hand-written).
+export global Icons {
+    out property <string> dashboard: "M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z";
+    out property <string> proxies: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3.5 9h17 M3.5 15h17 M12 3c-3.2 3.6-3.2 14.4 0 18 M12 3c3.2 3.6 3.2 14.4 0 18";
+    out property <string> pools: "M12 3l9 4.5-9 4.5-9-4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5";
+    out property <string> rules: "M4 5h16l-6.2 7.4V19l-3.6 1.6v-8.2z";
+    out property <string> logs: "M5 6h14 M5 10h14 M5 14h10 M5 18h6";
+    out property <string> settings: "M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 4.5v5 M9 14.5v5";
+    out property <string> play: "M8 5.5l10.5 6.5-10.5 6.5z";
+    out property <string> stop: "M7 7h10v10H7z";
+    out property <string> rotate: "M20 12a8 8 0 1 1-2.35-5.65 M20 4.5v5h-5";
+    out property <string> plus: "M12 5v14 M5 12h14";
+    out property <string> trash: "M5 7h14 M10 7V4.5h4V7 M7 7l.9 12.5h8.2L17 7";
+    out property <string> up: "M6.5 14.5l5.5-5.5 5.5 5.5";
+    out property <string> down: "M6.5 9.5l5.5 5.5 5.5-5.5";
+    out property <string> file: "M14 3H6.5v18h11V6.5z M14 3v3.5h3.5 M9 12h6 M9 16h6";
+    out property <string> import: "M12 4v11 M7.5 10.5L12 15l4.5-4.5 M5 19h14";
+    out property <string> alert: "M12 4l9 16H3z M12 10v4.5 M12 17.2v.3";
+    out property <string> arrow: "M5 12h14 M14 7l5 5-5 5";
+    out property <string> copy: "M9 9h10v11H9z M5 15V4h10";
+    out property <string> check: "M5 12.5l4.5 4.5L19 7.5";
+    out property <string> bolt: "M13 3L5 13.5h6L10 21l8-10.5h-6z";
+}

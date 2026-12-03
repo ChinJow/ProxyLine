@@ -1,0 +1,19 @@
+[package]
+name = "proxyline-gui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+# slint pinned ~1.18: 1.19.x needs rustc 1.95 (toolchain here is 1.94). Bump when rustc >= 1.95.
+[dependencies]
+slint = { version = "~1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg", "renderer-software"] }
+proxyline-core = { path = "../proxyline-core" }
+# `proxyline::capture`: OS capture for the embedded (Local) engine.
+proxyline = { path = "../proxyline", default-features = false }
+# Already in the tree via slint's winit backend.
+arboard = { version = "3", default-features = false }
+tokio.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+slint-build = "~1.18"

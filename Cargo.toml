@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["crates/proxyline-core", "crates/proxyline-capture", "crates/proxyline", "crates/proxyline-gui"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+repository = "https://github.com/ChinJow/ProxyLine"
+description = "Proxy bridge and rotator: turn authenticated HTTP/SOCKS proxies into local no-auth ports, with GUI, TUI and CLI"
+keywords = ["proxy", "socks5", "proxy-rotator", "http-proxy", "split-tunnel"]
+categories = ["network-programming", "command-line-utilities"]
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+httparse = "1"
+rand = "0.8"
+ipnet = { version = "2", features = ["serde"] }
+directories = "5"
+socket2 = { version = "0.5", features = ["all"] }
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.30"
+crossterm = "0.28"
+rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "logging", "std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "0.26"
+rcgen = "0.13"
+fast-socks5 = "1.0"
+libc = "0.2"
+windows = "0.58"
+windivert = { version = "0.6", features = ["static"] }
+windivert-sys = { version = "0.10", features = ["static"] }
+
+[patch.crates-io]
+# Local patch: upstream windivert.c custom memcpy/memset self-recurse under MSVC (stack overflow at startup). See third_party/windivert-sys/vendor/dll/windivert.c "patched".
+windivert-sys = { path = "third_party/windivert-sys" }
+
+# A panicking task must take the process down: the panic hooks remove capture state (nft table,
+# utun routes) and control.json, so unwinding and continuing would leave traffic uncaptured
+# (leaking Direct) and allow a second engine. `cargo test` ignores this (the harness needs unwind).
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
